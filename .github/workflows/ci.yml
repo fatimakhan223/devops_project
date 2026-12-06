@@ -40,6 +40,17 @@ jobs:
           name: coverage
           path: coverage/lcov.info
           if-no-files-found: error
+          
+      - name: Smoke test running server
+        run: |
+          make build
+          PORT=3123 APP_ENV=ci node tools/server.js &
+          SERVER_PID=$!
+          sleep 1
+          curl -fsS http://localhost:3123/health
+          curl -fsS http://localhost:3123/notes.html > /dev/null
+          kill -TERM $SERVER_PID
+          wait $SERVER_PID
 
   analyse:
     name: analyse
@@ -88,5 +99,7 @@ jobs:
       - run: npm ci
 
       - run: npm audit --audit-level=high
+
+  
 
     
