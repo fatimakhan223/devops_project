@@ -7,7 +7,7 @@
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
   },
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Renders the course Markdown files into HTML pages.",
   "directories": {
     "test": "test"
@@ -21,6 +21,7 @@
     "README.md"
   ],
   "scripts": {
+    "start": "node tools/server.js",
     "build": "node tools/build.js",
     "lint": "eslint .",
     "test": "node --test"
