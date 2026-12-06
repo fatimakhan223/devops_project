@@ -1,4 +1,4 @@
-// test/server.test.js - starts the real server and talks HTTP to it.
+// test/server.test.js — starts the real server and talks HTTP to it.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -49,6 +49,6 @@ test('a missing page is a 404', async () => {
 });
 
 test('only .html files are served', async () => {
-    const res = await fetch(`${base}/package.json`);
-    assert.strictEqual(res.status, 404);
+  const res = await fetch(`${base}/package.json`);
+  assert.strictEqual(res.status, 404);
 });
