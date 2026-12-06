@@ -75,5 +75,6 @@ clean: ## remove all generated files
 
 lint: node_modules ## static analysis: seconds, so it runs first
 	npm run --silent lint
-
+serve: build
+	node tools/server.js
 ci: clean deps check lint test package ## the build server entry point
