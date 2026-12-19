@@ -40,7 +40,7 @@ jobs:
           name: coverage
           path: coverage/lcov.info
           if-no-files-found: error
-          
+
       - name: Smoke test running server
         run: |
           make build
@@ -84,7 +84,7 @@ jobs:
           name: devops-pipeline
           path: '*.tgz'
           if-no-files-found: error
-      
+
 
   audit:
     name: dependency-audit
@@ -99,7 +99,5 @@ jobs:
       - run: npm ci
 
       - run: npm audit --audit-level=high
-
-  
 
     

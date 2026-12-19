@@ -1,6 +1,7 @@
 node_modules
 out
 coverage
-.tgz
+*.tgz
 .git
+.github.env
 .github
