@@ -1,6 +1,3 @@
-// test/build.test.js — runs on Node's built-in test runner. No test framework.
-
-
 // test/server.test.js — starts the real server and talks HTTP to it.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');

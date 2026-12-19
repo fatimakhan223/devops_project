@@ -30,7 +30,7 @@ test: build ## run the test suite against what was built
 	@npm test --silent
 
 # TODO 3: list every action target here so make never mistakes one for a file.
-.PHONY: all check build test clean ci deps
+.PHONY: all check build test clean ci deps serve
 
 # The first target in the file is what a bare `make` runs.
 all: test
@@ -69,6 +69,9 @@ coverage: build ## the tests again, writing coverage/lcov.info for SonarQube
 	node --test --experimental-test-coverage \
 	--test-reporter spec --test-reporter-destination=stdout \
 	--test-reporter=lcov --test-reporter-destination=coverage/lcov.info
+
+serve: build ## run the site as a service (settings from the environment)
+	node tools/server.js
 
 clean: ## remove all generated files
 	rm -rf $(OUT_DIR) coverage *.tgz
