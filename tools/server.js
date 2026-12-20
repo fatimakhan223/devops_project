@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('./config');
 const { version } = require('../package.json');
+const os = require('os');
+const { visitCounter } = require('./db');
 
 function log(fields) {
     console.log(JSON.stringify({ time: new Date().toISOString(), ...fields }));
@@ -18,7 +20,12 @@ function sendHtml(res, body) {
     res.end(body);
 }
 
-function createServer(config) {
+function sendJson(res, status, body) {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+}
+
+function createServer(config, counter) {
     return http.createServer((req, res) => {
         const started = Date.now();
         res.on('finish', () => log({
@@ -35,6 +42,20 @@ function createServer(config) {
             res.end(JSON.stringify({ status: 'ok', version, env: config.appEnv }));
             return;
         }
+
+        if (pathname === '/visits') {
+            if (!counter) return sendJson(res, 503, { error: 'no database configured' });
+            // served_by is the container's hostname: which copy answered.
+            counter.hit().then(
+                (visits) => sendJson(res, 200, { visits, served_by: os.hostname() }),
+                (err) => {
+                    log({ msg: 'database error', error: err.message });
+                    sendJson(res, 500, { error: 'database unavailable' });
+                });
+            return;
+        }
+
+
 
         if (pathname === '/') {
             fs.readdir(config.siteDir, (err, names) => {
@@ -58,8 +79,8 @@ function createServer(config) {
     });
 }
 
-function start(config) {
-    const server = createServer(config);
+function start(config, counter) {
+    const server = createServer(config, counter);
     server.listen(config.port, () => log({
         msg: 'listening',
         port: server.address().port,
@@ -70,9 +91,12 @@ function start(config) {
 }
 
 // Stop taking new connections, let requests in flight finish, then exit.
-function shutdown(server, signal) {
+function shutdown(server, signal, counter) {
     log({ msg: 'shutting down', signal });
-    server.close(() => log({ msg: 'stopped' }));
+    server.close(() => {
+        log({ msg: 'stopped' });
+        if (counter) counter.end(); // close the database connections too
+    });
 }
 
 module.exports = { createServer, start, shutdown };
@@ -85,7 +109,28 @@ if (require.main === module) {
         console.error(err.message);
         process.exit(1);
     }
-    const server = start(config);
-    process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
-    process.on('SIGINT', () => shutdown(server, 'SIGINT'));
+
+    let counter = null;
+    if (config.dbUrl) {
+        const { Pool } = require('pg');
+        counter = visitCounter(new Pool({ connectionString: config.dbUrl }));
+    }
+
+    // Fail fast: DB configured ho aur startup par reach na ho to exit(1).
+    Promise.resolve(counter ? counter.init() : null).then(
+        () => {
+            const server = start(config, counter);
+            process.on('SIGTERM', () => shutdown(server, 'SIGTERM', counter));
+            process.on('SIGINT', () => shutdown(server, 'SIGINT', counter));
+        },
+        (err) => {
+            const why =
+                err && Array.isArray(err.errors)
+                    ? err.errors.map((e) => e.message).join(', ')
+                    : err.message;
+            console.error(`cannot reach the database: ${why}`);
+            process.exit(1);
+        }
+    );
 }
+
