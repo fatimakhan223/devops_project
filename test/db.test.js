@@ -45,3 +45,12 @@ test('end closes the pool', async () => {
   assert.deepStrictEqual(pool.sql, ['END']);
 });
 
+test('hit throws when database query fails', async () => {
+  const pool = {
+    query: async () => {
+      throw new Error('db down');
+    },
+    end: async () => { },
+  };
+  await assert.rejects(() => visitCounter(pool).hit(), /db down/);
+});

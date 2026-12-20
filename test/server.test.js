@@ -80,3 +80,26 @@ test('a database error is a 500, not a crash', async () => {
     await once(s, 'close');
 });
 
+
+test('/visits returns JSON error body on 503 and 500', async () => {
+    const res503 = await fetch(`${base}/visits`);
+    assert.strictEqual(res503.status, 503);
+    const body503 = await res503.json();
+    assert.ok(body503.error);
+
+    const counter = {
+        hit: async () => {
+            throw new Error('gone');
+        },
+    };
+    const s = start({ port: 0, siteDir: os.tmpdir(), appEnv: 'test' }, counter);
+    await once(s, 'listening');
+    const res500 = await fetch(`http://localhost:${s.address().port}/visits`);
+    assert.strictEqual(res500.status, 500);
+    const body500 = await res500.json();
+    assert.ok(body500.error);
+    shutdown(s, 'test');
+    await once(s, 'close');
+});
+
+
