@@ -91,46 +91,64 @@ function start(config, counter) {
 }
 
 // Stop taking new connections, let requests in flight finish, then exit.
+// Stop taking new connections, let requests in flight finish, then exit.
 function shutdown(server, signal, counter) {
     log({ msg: 'shutting down', signal });
     server.close(() => {
         log({ msg: 'stopped' });
-        if (counter) counter.end(); // close the database connections too
+        if (counter && typeof counter.end === 'function') counter.end();
     });
 }
 
-module.exports = { createServer, start, shutdown };
+function formatDbError(err) {
+    if (err && Array.isArray(err.errors)) {
+        return err.errors.map((e) => e.message).join(', ');
+    }
+    return err && err.message ? err.message : String(err);
+}
 
-if (require.main === module) {
+function bootstrap(env = process.env, deps = {}) {
+    const load = deps.loadConfig || loadConfig;
+    const createPool = deps.createPool;
+    const createCounter = deps.createCounter || visitCounter;
+    const startFn = deps.start || start;
+    const shutdownFn = deps.shutdown || shutdown;
+    const exitFn = deps.exit || process.exit;
+    const errorFn = deps.error || console.error;
+    const onSignal = deps.on || process.on.bind(process);
+
     let config;
     try {
-        config = loadConfig();
+        config = load(env);
     } catch (err) {
-        console.error(err.message);
-        process.exit(1);
+        errorFn(err.message);
+        exitFn(1);
+        return null;
     }
 
     let counter = null;
     if (config.dbUrl) {
-        const { Pool } = require('pg');
-        counter = visitCounter(new Pool({ connectionString: config.dbUrl }));
+        const Pool = createPool || require('pg').Pool;
+        counter = createCounter(new Pool({ connectionString: config.dbUrl }));
     }
 
-    // Fail fast: DB configured ho aur startup par reach na ho to exit(1).
-    Promise.resolve(counter ? counter.init() : null).then(
+    return Promise.resolve(counter ? counter.init() : null).then(
         () => {
-            const server = start(config, counter);
-            process.on('SIGTERM', () => shutdown(server, 'SIGTERM', counter));
-            process.on('SIGINT', () => shutdown(server, 'SIGINT', counter));
+            const server = startFn(config, counter);
+            onSignal('SIGTERM', () => shutdownFn(server, 'SIGTERM', counter));
+            onSignal('SIGINT', () => shutdownFn(server, 'SIGINT', counter));
+            return server;
         },
         (err) => {
-            const why =
-                err && Array.isArray(err.errors)
-                    ? err.errors.map((e) => e.message).join(', ')
-                    : err.message;
-            console.error(`cannot reach the database: ${why}`);
-            process.exit(1);
+            errorFn(`cannot reach the database: ${formatDbError(err)}`);
+            exitFn(1);
+            return null;
         }
     );
 }
 
+module.exports = { createServer, start, shutdown, bootstrap, formatDbError };
+
+if (require.main === module) {
+    bootstrap();
+}

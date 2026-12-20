@@ -5,7 +5,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { once } = require('events');
-const { start, shutdown } = require('../tools/server');
+const { start, shutdown, bootstrap } = require('../tools/server');
+
+
 
 let server, base;
 
@@ -103,3 +105,68 @@ test('/visits returns JSON error body on 503 and 500', async () => {
 });
 
 
+test('shutdown calls counter.end when provided', async () => {
+    let ended = 0;
+    const s = start({ port: 0, siteDir: os.tmpdir(), appEnv: 'test' });
+    await once(s, 'listening');
+    shutdown(s, 'SIGTERM', {
+        end: () => {
+            ended += 1;
+        },
+    });
+    await once(s, 'close');
+    assert.strictEqual(ended, 1);
+});
+
+test('bootstrap exits on invalid config', () => {
+    const errors = [];
+    const exits = [];
+    bootstrap(
+        { PORT: 'not-a-number' },
+        {
+            error: (m) => errors.push(m),
+            exit: (code) => exits.push(code),
+        }
+    );
+    assert.deepStrictEqual(exits, [1]);
+    assert.match(errors[0], /PORT/);
+});
+
+test('bootstrap starts server without dbUrl', async () => {
+    const signals = [];
+    const server = await bootstrap(
+        { PORT: '0', SITE_DIR: os.tmpdir(), APP_ENV: 'test' },
+        {
+            on: (sig) => signals.push(sig),
+        }
+    );
+    assert.ok(server);
+    assert.deepStrictEqual(signals, ['SIGTERM', 'SIGINT']);
+    server.close();
+    await once(server, 'close');
+});
+
+test('bootstrap fails fast when db init rejects with AggregateError-like errors', async () => {
+    const errors = [];
+    const exits = [];
+    class FakePool {
+        constructor() { }
+    }
+    await bootstrap(
+        { PORT: '3000', SITE_DIR: os.tmpdir(), APP_ENV: 'test', DB_URL: 'postgres://x' },
+        {
+            createPool: FakePool,
+            createCounter: () => ({
+                init: async () => {
+                    const err = new Error('connect failed');
+                    err.errors = [{ message: 'ECONNREFUSED' }];
+                    throw err;
+                },
+            }),
+            error: (m) => errors.push(m),
+            exit: (code) => exits.push(code),
+        }
+    );
+    assert.deepStrictEqual(exits, [1]);
+    assert.match(errors[0], /cannot reach the database: ECONNREFUSED/);
+});
