@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { once } = require('events');
 const { start, shutdown, bootstrap } = require('../tools/server');
+const { execFileSync } = require('child_process');
 
 
 
@@ -170,3 +171,15 @@ test('bootstrap fails fast when db init rejects with AggregateError-like errors'
     assert.deepStrictEqual(exits, [1]);
     assert.match(errors[0], /cannot reach the database: ECONNREFUSED/);
 });
+
+test('CLI entrypoint exits with 1 on invalid PORT', () => {
+    assert.throws(
+        () =>
+            execFileSync(process.execPath, ['tools/server.js'], {
+                env: { ...process.env, PORT: 'not-a-number' },
+                stdio: 'pipe',
+            }),
+        (err) => err.status === 1
+    );
+});
+

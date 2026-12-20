@@ -150,5 +150,5 @@ function bootstrap(env = process.env, deps = {}) {
 module.exports = { createServer, start, shutdown, bootstrap, formatDbError };
 
 if (require.main === module) {
-    bootstrap();
+    void bootstrap();
 }
