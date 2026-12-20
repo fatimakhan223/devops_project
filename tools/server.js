@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('./config');
 const { version } = require('../package.json');
+const os = require('os');
+const { visitCounter } = require('./db');
 
 function log(fields) {
     console.log(JSON.stringify({ time: new Date().toISOString(), ...fields }));
@@ -18,7 +20,12 @@ function sendHtml(res, body) {
     res.end(body);
 }
 
-function createServer(config) {
+function sendJson(res, status, body) {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+}
+
+function createServer(config, counter) {
     return http.createServer((req, res) => {
         const started = Date.now();
         res.on('finish', () => log({
@@ -35,6 +42,20 @@ function createServer(config) {
             res.end(JSON.stringify({ status: 'ok', version, env: config.appEnv }));
             return;
         }
+
+        if (pathname === '/visits') {
+            if (!counter) return sendJson(res, 503, { error: 'no database configured' });
+            // served_by is the container's hostname: which copy answered.
+            counter.hit().then(
+                (visits) => sendJson(res, 200, { visits, served_by: os.hostname() }),
+                (err) => {
+                    log({ msg: 'database error', error: err.message });
+                    sendJson(res, 500, { error: 'database unavailable' });
+                });
+            return;
+        }
+
+
 
         if (pathname === '/') {
             fs.readdir(config.siteDir, (err, names) => {
@@ -58,8 +79,8 @@ function createServer(config) {
     });
 }
 
-function start(config) {
-    const server = createServer(config);
+function start(config, counter) {
+    const server = createServer(config, counter);
     server.listen(config.port, () => log({
         msg: 'listening',
         port: server.address().port,
@@ -70,22 +91,64 @@ function start(config) {
 }
 
 // Stop taking new connections, let requests in flight finish, then exit.
-function shutdown(server, signal) {
+// Stop taking new connections, let requests in flight finish, then exit.
+function shutdown(server, signal, counter) {
     log({ msg: 'shutting down', signal });
-    server.close(() => log({ msg: 'stopped' }));
+    server.close(() => {
+        log({ msg: 'stopped' });
+        if (counter && typeof counter.end === 'function') counter.end();
+    });
 }
 
-module.exports = { createServer, start, shutdown };
+function formatDbError(err) {
+    if (err && Array.isArray(err.errors)) {
+        return err.errors.map((e) => e.message).join(', ');
+    }
+    return err && err.message ? err.message : String(err);
+}
 
-if (require.main === module) {
+function bootstrap(env = process.env, deps = {}) {
+    const load = deps.loadConfig || loadConfig;
+    const createPool = deps.createPool;
+    const createCounter = deps.createCounter || visitCounter;
+    const startFn = deps.start || start;
+    const shutdownFn = deps.shutdown || shutdown;
+    const exitFn = deps.exit || process.exit;
+    const errorFn = deps.error || console.error;
+    const onSignal = deps.on || process.on.bind(process);
+
     let config;
     try {
-        config = loadConfig();
+        config = load(env);
     } catch (err) {
-        console.error(err.message);
-        process.exit(1);
+        errorFn(err.message);
+        exitFn(1);
+        return null;
     }
-    const server = start(config);
-    process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
-    process.on('SIGINT', () => shutdown(server, 'SIGINT'));
+
+    let counter = null;
+    if (config.dbUrl) {
+        const Pool = createPool || require('pg').Pool;
+        counter = createCounter(new Pool({ connectionString: config.dbUrl }));
+    }
+
+    return Promise.resolve(counter ? counter.init() : null).then(
+        () => {
+            const server = startFn(config, counter);
+            onSignal('SIGTERM', () => shutdownFn(server, 'SIGTERM', counter));
+            onSignal('SIGINT', () => shutdownFn(server, 'SIGINT', counter));
+            return server;
+        },
+        (err) => {
+            errorFn(`cannot reach the database: ${formatDbError(err)}`);
+            exitFn(1);
+            return null;
+        }
+    );
+}
+
+module.exports = { createServer, start, shutdown, bootstrap, formatDbError };
+
+if (require.main === module) {
+    void bootstrap();
 }
