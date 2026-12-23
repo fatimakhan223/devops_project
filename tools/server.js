@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('./config');
 const { version } = require('../package.json');
+const os = require('os');
+const { visitCounter } = require('./db');
 
 function log(fields) {
     console.log(JSON.stringify({ time: new Date().toISOString(), ...fields }));
@@ -17,8 +19,11 @@ function sendHtml(res, body) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(body);
 }
-
-function createServer(config) {
+function sendJson(res, status, body) {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+}
+function createServer(config, counter) {
     return http.createServer((req, res) => {
         const started = Date.now();
         res.on('finish', () => log({
@@ -35,6 +40,17 @@ function createServer(config) {
             res.end(JSON.stringify({ status: 'ok', version, env: config.appEnv }));
             return;
         }
+	if (pathname === '/visits') {
+	   if (!counter) return sendJson(res, 503, { error: 'no database configured' });
+
+   	   counter.hit().then(
+ 	       (visits) => sendJson(res, 200, { visits, served_by: os.hostname() }),
+ 	       (err) => {
+        	    log({ msg: 'database error', error: err.message });
+           	    sendJson(res, 500, { error: 'database unavailable' });
+        });
+    return;
+}
 
         if (pathname === '/') {
             fs.readdir(config.siteDir, (err, names) => {
@@ -58,8 +74,8 @@ function createServer(config) {
     });
 }
 
-function start(config) {
-    const server = createServer(config);
+function start(config, counter) {
+    const server = createServer(config, counter);
     server.listen(config.port, () => log({
         msg: 'listening',
         port: server.address().port,
@@ -68,7 +84,6 @@ function start(config) {
     }));
     return server;
 }
-
 // Stop taking new connections, let requests in flight finish, then exit.
 function shutdown(server, signal) {
     log({ msg: 'shutting down', signal });
@@ -85,7 +100,23 @@ if (require.main === module) {
         console.error(err.message);
         process.exit(1);
     }
-    const server = start(config);
-    process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
-    process.on('SIGINT', () => shutdown(server, 'SIGINT'));
+
+    const { Pool } = require('pg');
+    const pool = config.dbUrl ? new Pool({ connectionString: config.dbUrl }) : null;
+    const counter = pool ? visitCounter(pool) : null;
+
+    if (counter) {
+        counter.init().then(() => {
+            const server = start(config, counter);
+            process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
+            process.on('SIGINT', () => shutdown(server, 'SIGINT'));
+        }).catch((err) => {
+            console.error(err);
+            process.exit(1);
+        });
+    } else {
+        const server = start(config, counter);
+        process.on('SIGTERM', () => shutdown(server, 'SIGTERM'));
+        process.on('SIGINT', () => shutdown(server, 'SIGINT'));
+    }
 }
