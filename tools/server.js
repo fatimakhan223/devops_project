@@ -129,7 +129,16 @@ function bootstrap(env = process.env, deps = {}) {
     let counter = null;
     if (config.dbUrl) {
         const Pool = createPool || require('pg').Pool;
-        counter = createCounter(new Pool({ connectionString: config.dbUrl }));
+
+        const pool = new Pool({ connectionString: config.dbUrl });
+
+        // Handle database connection errors without crashing Node.js.
+        pool.on('error', (err) => log({
+            msg: 'database connection lost',
+            error: err.message
+        }));
+
+        counter = createCounter(pool);
     }
 
     return Promise.resolve(counter ? counter.init() : null).then(
