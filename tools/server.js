@@ -133,11 +133,12 @@ function bootstrap(env = process.env, deps = {}) {
         const pool = new Pool({ connectionString: config.dbUrl });
 
         // Handle database connection errors without crashing Node.js.
+       if (typeof pool.on === 'function') {
         pool.on('error', (err) => log({
             msg: 'database connection lost',
             error: err.message
         }));
-
+    }
         counter = createCounter(pool);
     }
 
