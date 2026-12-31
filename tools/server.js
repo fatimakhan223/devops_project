@@ -126,11 +126,21 @@ function bootstrap(env = process.env, deps = {}) {
         return null;
     }
 
+
     let counter = null;
     if (config.dbUrl) {
         const Pool = createPool || require('pg').Pool;
-        counter = createCounter(new Pool({ connectionString: config.dbUrl }));
+        const pool = new Pool({ connectionString: config.dbUrl });
+        // Without this handler, losing an idle connection crashes the process.
+        // The pool opens a new connection on the next query, so only log it.
+        if (typeof pool.on === 'function') {
+            pool.on('error', (err) => log({
+                msg: 'database connection lost', error: err.message
+            }));
+        }
+        counter = createCounter(pool);
     }
+    
 
     return Promise.resolve(counter ? counter.init() : null).then(
         () => {
